@@ -34,6 +34,7 @@ from litestar._openapi.schema_generation.utils import (
 )
 from litestar.datastructures import SecretBytes, SecretString, UploadFile
 from litestar.exceptions import ImproperlyConfiguredException
+from litestar.openapi.spec.discriminator import Discriminator
 from litestar.openapi.spec.enums import OpenAPIFormat, OpenAPIType
 from litestar.openapi.spec.schema import Schema, SchemaDataContainer
 from litestar.params import BodyKwarg, KwargDefinition, ParameterKwarg
@@ -52,6 +53,8 @@ from litestar.utils.typing import (
     unwrap_annotation,
     unwrap_new_type,
 )
+
+import msgspec
 
 if TYPE_CHECKING:
     from litestar._openapi.datastructures import OpenAPIContext
@@ -431,7 +434,55 @@ class SchemaCreator:
         """
         inner_types = (f for f in (field_definition.inner_types or []) if not self.is_undefined(f.annotation))
         values = list(map(self.for_field_definition, inner_types))
-        return Schema(one_of=values)
+
+        # Detect tagged unions: all inner types are msgspec Structs with the same tag_field.
+        # In that case, add a discriminator to the oneOf schema per OpenAPI 3.1 spec.
+        discriminator = self._discriminator_for_tagged_union(field_definition)
+        return Schema(one_of=values, discriminator=discriminator)
+
+    @staticmethod
+    def _discriminator_for_tagged_union(field_definition: FieldDefinition) -> Discriminator | None:
+        """Return a Discriminator if the union is a msgspec tagged union, else None.
+
+        A tagged union is a union where every non-None inner type is a msgspec Struct
+        with the same ``tag_field`` (set via ``tag=True`` or ``tag_field="..."``).
+        """
+        try:
+            inner_types = [
+                f for f in (field_definition.inner_types or []) if not is_undefined_sentinel(f.annotation)
+            ]
+        except Exception:  # noqa: BLE001
+            return None
+
+        if len(inner_types) < 2:
+            return None
+
+        tag_field: str | None = None
+        mapping: dict[str, str] = {}
+
+        for inner in inner_types:
+            try:
+                info = msgspec.inspect.type_info(inner.annotation)
+            except Exception:  # noqa: BLE001
+                return None
+
+            if not isinstance(info, msgspec.inspect.StructType):
+                return None
+
+            if info.tag_field is None:
+                return None
+
+            if tag_field is None:
+                tag_field = info.tag_field
+            elif info.tag_field != tag_field:
+                return None
+
+            mapping[info.tag] = _get_type_schema_name(inner)
+
+        if tag_field is None:
+            return None
+
+        return Discriminator(property_name=tag_field, mapping=mapping or None)
 
     def for_object_type(self, field_definition: FieldDefinition) -> Schema:
         """Create schema for object types (dict, Mapping, list, Sequence etc.) types.

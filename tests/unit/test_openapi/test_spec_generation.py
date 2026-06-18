@@ -163,3 +163,36 @@ def test_recursive_schema_generation(create_module: Callable[[str], ModuleType])
             "type": "object",
             "title": "B",
         }
+
+
+def test_tagged_union_discriminator() -> None:
+    """Test that tagged msgspec Struct unions produce a discriminator in the OpenAPI schema."""
+
+    class Cat(Struct, tag=True):
+        name: str
+        indoor: bool
+
+    class Dog(Struct, tag=True):
+        name: str
+        breed: str
+
+    @post("/")
+    async def handler(data: Cat | Dog) -> dict:
+        return {"status": "ok"}
+
+    with create_test_client(handler) as client:
+        schema = client.app.openapi_schema
+        assert schema
+        spec = schema.to_schema()
+
+        # The request body schema should have oneOf with a discriminator
+        request_schema = spec["paths"]["/"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+        assert "oneOf" in request_schema
+        assert request_schema["discriminator"] == {
+            "propertyName": "type",
+            "mapping": {"Cat": "Cat", "Dog": "Dog"},
+        }
+
+        # Component schemas should still be present
+        assert "test_tagged_union_discriminator.Cat" in spec["components"]["schemas"]
+        assert "test_tagged_union_discriminator.Dog" in spec["components"]["schemas"]
