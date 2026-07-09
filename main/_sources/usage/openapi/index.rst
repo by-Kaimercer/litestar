@@ -8,6 +8,14 @@ Litestar has first class OpenAPI support offering the following features:
 - Builtin support for static documentation site generation using several different libraries.
 - Full configuration using pre-defined type-safe dataclasses.
 
+Accessing the Raw OpenAPI Specification
+---------------------------------------
+
+Litestar automatically serves the generated OpenAPI specification in both JSON and YAML format at the path ``<openapi_path>/openapi.json`` and ``<openapi_path>/openapi.yaml`` (or ``.yml``). By default, ``openapi_path`` is ``/schema``, so the spec is available at ``/schema/openapi.json`` and ``/schema/openapi.yaml``.
+
+You can change the base path by setting the :attr:`OpenAPIConfig.path` attribute (see :doc:`schema_generation` for more details).
+
+Note that the file extensions ``.json`` and ``.yaml`` (or ``.yml``) are both supported.
 
 Litestar includes a complete implementation of the `latest version of the OpenAPI specification <https://spec.openapis.org/oas/latest.html>`_
 using Python dataclasses. This implementation is used as a basis for generating OpenAPI specs,
