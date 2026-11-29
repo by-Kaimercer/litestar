@@ -6,7 +6,6 @@ import anyio
 from litestar import Litestar, MediaType, Request, Response, WebSocket, get, websocket
 from litestar.connection import ASGIConnection
 from litestar.datastructures import State
-from litestar.di import Provide
 from litestar.exceptions import NotAuthorizedException, NotFoundException
 from litestar.middleware import AbstractAuthenticationMiddleware, AuthenticationResult
 from litestar.middleware.base import DefineMiddleware
@@ -37,13 +36,13 @@ class CustomAuthenticationMiddleware(AbstractAuthenticationMiddleware):
 
         # this would be a database call
         token = MyToken(api_key=auth_header)
-        user = MyUser(name=TOKEN_USER_DATABASE.get(token.api_key))
-        if not user.name:
+        if not (name := TOKEN_USER_DATABASE.get(token.api_key)):
             raise NotAuthorizedException()
+        user = MyUser(name=name)
         return AuthenticationResult(user=user, auth=token)
 
 
-@get("/")
+@get("/", sync_to_thread=False)
 def my_http_handler(request: Request[MyUser, MyToken, State]) -> None:
     user = request.user  # correctly typed as MyUser
     auth = request.auth  # correctly typed as MyToken
@@ -84,5 +83,5 @@ auth_mw = DefineMiddleware(CustomAuthenticationMiddleware, exclude="schema")
 app = Litestar(
     route_handlers=[site_index, my_http_handler, my_ws_handler],
     middleware=[auth_mw],
-    dependencies={"some_dependency": Provide(my_dependency)},
+    dependencies={"some_dependency": my_dependency},
 )
